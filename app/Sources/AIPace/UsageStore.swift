@@ -489,11 +489,44 @@ final class UsageStore: ObservableObject {
         }
 
         let message = (current.primary.message ?? current.secondary?.message ?? "").lowercased()
-        if message.contains("http 429") || message.contains("rate limit") {
-            return previous
+        if isTransientCopilotFailure(message) {
+            var preserved = previous
+            preserved.footer = mergedCopilotFooter(previous.footer, transientMessage: current.primary.message ?? current.secondary?.message)
+            return preserved
         }
 
         return current
+    }
+
+    private func mergedCopilotFooter(_ previousFooter: String?, transientMessage: String?) -> String? {
+        let staleNotice: String
+        if let transientMessage, !transientMessage.isEmpty {
+            staleNotice = "\(transientMessage) Showing the last successful Copilot usage data."
+        } else {
+            staleNotice = "Showing the last successful Copilot usage data."
+        }
+
+        guard let previousFooter, !previousFooter.isEmpty else {
+            return staleNotice
+        }
+        guard !previousFooter.contains(staleNotice) else {
+            return previousFooter
+        }
+        return "\(previousFooter) \(staleNotice)"
+    }
+
+    private func isTransientCopilotFailure(_ message: String) -> Bool {
+        message.contains("http 429")
+            || message.contains("rate limit")
+            || message.contains("timed out")
+            || message.contains("timeout")
+            || message.contains("network connection was lost")
+            || message.contains("no internet connection")
+            || message.contains("not connected to the internet")
+            || message.contains("internet connection appears to be offline")
+            || message.contains("could not reach github")
+            || message.contains("could not connect")
+            || message.contains("connection was lost")
     }
 
     private func mergedSnapshot(previous: ProviderSnapshot, current: ProviderSnapshot) -> ProviderSnapshot {

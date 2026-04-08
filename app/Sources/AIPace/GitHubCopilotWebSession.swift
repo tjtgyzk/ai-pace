@@ -31,7 +31,13 @@ final class GitHubCopilotWebSession {
             return try await extractSnapshot(from: webView)
         } catch {
             return CopilotSnapshot(
-                primary: CopilotUsageWindow(kind: .premiumRequests, valueText: nil, progressPercent: nil, resetsAt: nil, message: error.localizedDescription),
+                primary: CopilotUsageWindow(
+                    kind: .premiumRequests,
+                    valueText: nil,
+                    progressPercent: nil,
+                    resetsAt: nil,
+                    message: normalizedErrorMessage(for: error)
+                ),
                 secondary: nil,
                 detail: nil,
                 footer: nil
@@ -152,6 +158,27 @@ final class GitHubCopilotWebSession {
         }
 
         throw ProcessRunnerError.invalidResponse("GitHub Copilot usage was not found on the page.")
+    }
+
+    private func normalizedErrorMessage(for error: Error) -> String {
+        let nsError = error as NSError
+        guard nsError.domain == NSURLErrorDomain else {
+            return error.localizedDescription
+        }
+        let code = URLError.Code(rawValue: nsError.code)
+
+        switch code {
+        case .timedOut:
+            return "GitHub Copilot request timed out."
+        case .notConnectedToInternet:
+            return "GitHub Copilot request failed: no internet connection."
+        case .networkConnectionLost:
+            return "GitHub Copilot request failed: network connection was lost."
+        case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+            return "GitHub Copilot request failed: could not reach GitHub."
+        default:
+            return error.localizedDescription
+        }
     }
 }
 

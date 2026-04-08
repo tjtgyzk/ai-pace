@@ -158,6 +158,77 @@ struct UsageStoreTests {
 
     @Test
     @MainActor
+    func refreshPreservesPreviousCopilotSnapshotOnTransientFailure() async {
+        let suiteName = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let previousCopilot = makeCopilotSnapshot(
+            primaryKind: .premiumRequests,
+            primaryValue: "7.4%",
+            primaryProgress: 7.4,
+            secondaryKind: .month,
+            secondaryValue: "~22/300",
+            secondaryProgress: 7.4,
+            detail: "Managed by nioer"
+        )
+
+        let store = UsageStore(
+            claudeProbe: ProbeStub(queue: ProbeQueue([ProviderSnapshot.loading(.claude)])),
+            codexProbe: ProbeStub(queue: ProbeQueue([ProviderSnapshot.loading(.codex)])),
+            copilotProbe: CopilotProbeStub(queue: CopilotProbeQueue([
+                makeCopilotSnapshot(primaryMessage: "GitHub Copilot request timed out."),
+            ])),
+            notificationManager: NotificationManagerSpy(),
+            userDefaults: defaults,
+            startRefreshLoop: false
+        )
+        store.copilot = previousCopilot
+
+        await store.refresh()
+
+        #expect(store.copilot.primary.valueText == "7.4%")
+        #expect(store.copilot.secondary?.valueText == "~22/300")
+        #expect(store.copilot.detail == "Managed by nioer")
+        #expect(store.copilot.footer == "GitHub Copilot request timed out. Showing the last successful Copilot usage data.")
+        #expect(store.agentStatus(for: .copilot).availability == .available)
+    }
+
+    @Test
+    @MainActor
+    func refreshReplacesPreviousCopilotSnapshotOnSignInFailure() async {
+        let suiteName = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = UsageStore(
+            claudeProbe: ProbeStub(queue: ProbeQueue([ProviderSnapshot.loading(.claude)])),
+            codexProbe: ProbeStub(queue: ProbeQueue([ProviderSnapshot.loading(.codex)])),
+            copilotProbe: CopilotProbeStub(queue: CopilotProbeQueue([
+                makeCopilotSnapshot(primaryMessage: "GitHub sign in required."),
+            ])),
+            notificationManager: NotificationManagerSpy(),
+            userDefaults: defaults,
+            startRefreshLoop: false
+        )
+        store.copilot = makeCopilotSnapshot(
+            primaryKind: .premiumRequests,
+            primaryValue: "7.4%",
+            primaryProgress: 7.4,
+            secondaryKind: .month,
+            secondaryValue: "~22/300",
+            secondaryProgress: 7.4
+        )
+
+        await store.refresh()
+
+        #expect(store.copilot.primary.valueText == nil)
+        #expect(store.copilot.primary.message == "GitHub sign in required.")
+        #expect(store.agentStatus(for: .copilot).availability == .missingAuth)
+    }
+
+    @Test
+    @MainActor
     func refreshPreservesPreviousSnapshotOnRateLimitErrors() async {
         let suiteName = UUID().uuidString
         let defaults = UserDefaults(suiteName: suiteName)!
